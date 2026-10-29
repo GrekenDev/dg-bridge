@@ -73,8 +73,12 @@ if Config.Framework == 'esx' then
                 return true
             end,
 
+            -- removeAccountMoney does not check the balance and would happily
+            -- go negative, so check it here.
             removeMoney = function(account, amount, reason)
                 local fwAccount = account == 'cash' and 'money' or account == 'black' and 'black_money' or account
+                local acc = xPlayer.getAccount(fwAccount)
+                if not acc or (acc.money or 0) < amount then return false end
                 xPlayer.removeAccountMoney(fwAccount, amount)
                 return true
             end,
@@ -190,14 +194,14 @@ elseif Config.Framework == 'qbcore' then
                 return pd.money[mapAccount(account)] or 0
             end,
 
+            -- qb-core / qbx_core return false on failure (unknown account,
+            -- insufficient funds); older builds return nothing on success.
             addMoney = function(account, amount, reason)
-                Player.Functions.AddMoney(mapAccount(account), amount, reason or '')
-                return true
+                return Player.Functions.AddMoney(mapAccount(account), amount, reason or '') ~= false
             end,
 
             removeMoney = function(account, amount, reason)
-                Player.Functions.RemoveMoney(mapAccount(account), amount, reason or '')
-                return true
+                return Player.Functions.RemoveMoney(mapAccount(account), amount, reason or '') ~= false
             end,
 
             setMoney = function(account, amount)
@@ -312,14 +316,14 @@ elseif Config.Framework == 'qbox' then
                 return pd.money[mapAccount(account)] or 0
             end,
 
+            -- qb-core / qbx_core return false on failure (unknown account,
+            -- insufficient funds); older builds return nothing on success.
             addMoney = function(account, amount, reason)
-                Player.Functions.AddMoney(mapAccount(account), amount, reason or '')
-                return true
+                return Player.Functions.AddMoney(mapAccount(account), amount, reason or '') ~= false
             end,
 
             removeMoney = function(account, amount, reason)
-                Player.Functions.RemoveMoney(mapAccount(account), amount, reason or '')
-                return true
+                return Player.Functions.RemoveMoney(mapAccount(account), amount, reason or '') ~= false
             end,
 
             setMoney = function(account, amount)

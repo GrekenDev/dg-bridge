@@ -8,7 +8,7 @@
     Bridge.addItem(source, item, count, metadata, slot)       → bool
     Bridge.removeItem(source, item, count, metadata, slot)    → bool
     Bridge.clearInventory(source)                             → void
-    Bridge.registerUsableItem(item, cb)                       → void
+    Bridge.registerUsableItem(item, cb)                       → void   cb(source, itemData?)
     Bridge.openInventory(source)                              → void
     Bridge.openInventoryFor(source, targetSource)             → void
 ]]
@@ -112,8 +112,8 @@ elseif Config.Inventory == 'qb-inventory' then
     end
 
     Bridge.registerUsableItem = function(item, cb)
-        QBCore.Functions.CreateUseableItem(item, function(source)
-            cb(source)
+        QBCore.Functions.CreateUseableItem(item, function(source, itemData)
+            cb(source, itemData)
         end)
     end
 
@@ -168,8 +168,8 @@ elseif Config.Inventory == 'ps-inventory' then
     end
 
     Bridge.registerUsableItem = function(item, cb)
-        exports['ps-inventory']:CreateUsableItem(item, function(source)
-            cb(source)
+        exports['ps-inventory']:CreateUsableItem(item, function(source, itemData)
+            cb(source, itemData)
         end)
     end
 
@@ -213,8 +213,8 @@ elseif Config.Inventory == 'codem-inventory' then
     end
 
     Bridge.registerUsableItem = function(item, cb)
-        exports['codem-inventory']:registerUsableItem(item, function(source)
-            cb(source)
+        exports['codem-inventory']:registerUsableItem(item, function(source, itemData)
+            cb(source, itemData)
         end)
     end
 
@@ -258,8 +258,8 @@ elseif Config.Inventory == 'origen_inventory' then
     end
 
     Bridge.registerUsableItem = function(item, cb)
-        exports['origen_inventory']:CreateUsableItem(item, function(source)
-            cb(source)
+        exports['origen_inventory']:CreateUsableItem(item, function(source, itemData)
+            cb(source, itemData)
         end)
     end
 
@@ -321,8 +321,8 @@ elseif Config.Inventory == 'esx' then
     end
 
     Bridge.registerUsableItem = function(item, cb)
-        ESX.RegisterUsableItem(item, function(source)
-            cb(source)
+        ESX.RegisterUsableItem(item, function(source, itemName, itemData)
+            cb(source, itemData)
         end)
     end
 
@@ -437,4 +437,79 @@ else
     -- fall back to their own config.
     Bridge.getItemInfo  = function() return nil end
     Bridge.canCarryItem = function() return true end
+end
+
+-- ─────────────────────────────────────────────────────────────────────────────
+--  ITEM METADATA
+--
+--  Bridge.getItemMetadata(source, slot)            → table | nil
+--  Bridge.setItemMetadata(source, slot, metadata)  → bool
+--
+--  setItemMetadata MERGES into what the slot already has; set a key to false
+--  to clear it. ox_inventory calls it `metadata`, qb-inventory
+--  and ps-inventory `info` — both are read and written here, so callers never
+--  need to know which.
+--
+--  Inventories without per-item data (esx default, standalone) return nil /
+--  false.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+local function merge(into, patch)
+    for key, value in pairs(patch) do
+        if value == false then into[key] = nil else into[key] = value end
+    end
+    return into
+end
+
+if Config.Inventory == 'ox_inventory' or Config.Inventory == 'dg_inventory' then
+    local inventory = exports[Config.Inventory]
+
+    Bridge.getItemMetadata = function(source, slot)
+        local item = inventory:GetSlot(source, slot)
+        return item and item.metadata or nil
+    end
+
+    Bridge.setItemMetadata = function(source, slot, metadata)
+        local item = inventory:GetSlot(source, slot)
+        if not item then return false end
+
+        inventory:SetMetadata(source, slot, merge(item.metadata or {}, metadata))
+        return true
+    end
+
+elseif Config.Inventory == 'qb-inventory' or Config.Inventory == 'ps-inventory' then
+    local QBCore = exports['qb-core']:GetCoreObject()
+
+    Bridge.getItemMetadata = function(source, slot)
+        local Player = QBCore.Functions.GetPlayer(source)
+        local item = Player and Player.PlayerData.items[slot]
+        return item and item.info or nil
+    end
+
+    Bridge.setItemMetadata = function(source, slot, metadata)
+        local Player = QBCore.Functions.GetPlayer(source)
+        if not Player then return false end
+
+        local items = Player.PlayerData.items
+        local item = items[slot]
+        if not item then return false end
+
+        item.info = merge(type(item.info) == 'table' and item.info or {}, metadata)
+        Player.Functions.SetPlayerData('items', items)
+        return true
+    end
+
+else
+    local warned = false
+
+    Bridge.getItemMetadata = function() return nil end
+
+    Bridge.setItemMetadata = function()
+        if not warned then
+            warned = true
+            print('^3[dg-bridge] Bridge.setItemMetadata is not supported for Config.Inventory = "'
+                .. tostring(Config.Inventory) .. '".^0')
+        end
+        return false
+    end
 end

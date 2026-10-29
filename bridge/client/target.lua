@@ -20,6 +20,8 @@
         Bridge.addSphereZone(name, coords, radius, options, distance)
         Bridge.removeZone(name)
         Bridge.removeEntityTarget(entity, names)   -- names: string or table of label strings
+        Bridge.addGlobalVehicleTarget(options, distance) → handle
+        Bridge.removeGlobalVehicleTarget(handle)   -- the value addGlobalVehicleTarget returned
 ]]
 
 -- ─── helpers ─────────────────────────────────────────────────────────────────
@@ -48,7 +50,7 @@ local function toOxName(label)
     return (label:lower():gsub('%s+', '_'))
 end
 
--- Build ox_target / i_interaction targets list from unified options
+-- Build ox_target / dg-interact targets list from unified options
 local function toOxTargets(options, distance)
     local targets = {}
     for i, opt in ipairs(options) do
@@ -89,8 +91,9 @@ local function toQBOptions(options)
     return out
 end
 
--- ─── ox_target / i_interaction ───────────────────────────────────────────────
-if Config.Target == 'ox_target' or Config.Target == 'i_interaction' then
+-- ─── ox_target / dg-interact ────────────────────────────────────────────────
+-- dg-interact exports the full ox_target API under its own name.
+if Config.Target == 'ox_target' or Config.Target == 'dg-interact' then
     local target = exports[Config.Target]
 
     -- Both split entity targeting in two: addEntity/removeEntity take
@@ -170,6 +173,19 @@ if Config.Target == 'ox_target' or Config.Target == 'i_interaction' then
         end
     end
 
+    Bridge.addGlobalVehicleTarget = function(options, distance)
+        local targets = toOxTargets(options, distance)
+        target:addGlobalVehicle(targets)
+
+        local names = {}
+        for i, t in ipairs(targets) do names[i] = t.name end
+        return names
+    end
+
+    Bridge.removeGlobalVehicleTarget = function(handle)
+        if type(handle) == 'table' then target:removeGlobalVehicle(handle) end
+    end
+
 -- ─── qb-target ───────────────────────────────────────────────────────────────
 elseif Config.Target == 'qb-target' then
     Bridge.addEntityTarget = function(entity, options, distance)
@@ -209,6 +225,21 @@ elseif Config.Target == 'qb-target' then
 
     Bridge.removeEntityTarget = function(entity, names)
         exports['qb-target']:RemoveTargetEntity(entity, names)
+    end
+
+    Bridge.addGlobalVehicleTarget = function(options, distance)
+        exports['qb-target']:AddGlobalVehicle({
+            options  = toQBOptions(options),
+            distance = distance or 2.5,
+        })
+
+        local labels = {}
+        for i, opt in ipairs(options) do labels[i] = opt.label end
+        return labels
+    end
+
+    Bridge.removeGlobalVehicleTarget = function(handle)
+        if type(handle) == 'table' then exports['qb-target']:RemoveGlobalVehicle(handle) end
     end
 
 -- ─── qtarget ─────────────────────────────────────────────────────────────────
@@ -252,10 +283,27 @@ elseif Config.Target == 'qtarget' then
         exports['qtarget']:RemoveTargetEntity(entity, names)
     end
 
+    Bridge.addGlobalVehicleTarget = function(options, distance)
+        exports['qtarget']:Vehicle({
+            options  = toQBOptions(options),
+            distance = distance or 2.5,
+        })
+
+        local labels = {}
+        for i, opt in ipairs(options) do labels[i] = opt.label end
+        return labels
+    end
+
+    Bridge.removeGlobalVehicleTarget = function(handle)
+        if type(handle) == 'table' then exports['qtarget']:RemoveVehicle(handle) end
+    end
+
 -- ─── standalone (distance-check DrawText3D) ───────────────────────────────────
 else
     local _zones    = {}
     local _entities = {}
+    local _vehicleOptions = {}   -- handle → { options, distance }
+    local _nextVehicleHandle = 0
 
     -- Internal helper: check job/gang/item restrictions client-side
     local function passesRestrictions(opt)
@@ -312,6 +360,25 @@ else
                                         closest      = opt
                                         closestDist  = dist
                                         closestAction = function() opt.action(data.entity) end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+
+                -- Check the nearest vehicle against global vehicle options
+                if next(_vehicleOptions) then
+                    for _, veh in ipairs(GetGamePool('CVehicle')) do
+                        local dist = #(pCoords - GetEntityCoords(veh))
+                        for _, set in pairs(_vehicleOptions) do
+                            if dist < (set.distance or 2.5) and dist < closestDist then
+                                for _, opt in ipairs(set.options) do
+                                    if passesRestrictions(opt) and (not opt.canInteract or opt.canInteract(veh)) then
+                                        closest      = opt
+                                        closestDist  = dist
+                                        closestAction = function() opt.action(veh) end
+                                        break
                                     end
                                 end
                             end
@@ -379,7 +446,7 @@ else
 
     Bridge.removeZone = function(name)
         _zones[name] = nil
-        if next(_zones) == nil and #_entities == 0 then _running = false end
+        if next(_zones) == nil and #_entities == 0 and next(_vehicleOptions) == nil then _running = false end
     end
 
     Bridge.removeEntityTarget = function(entity, names)
@@ -389,6 +456,18 @@ else
                 break
             end
         end
-        if next(_zones) == nil and #_entities == 0 then _running = false end
+        if next(_zones) == nil and #_entities == 0 and next(_vehicleOptions) == nil then _running = false end
+    end
+
+    Bridge.addGlobalVehicleTarget = function(options, distance)
+        _nextVehicleHandle = _nextVehicleHandle + 1
+        _vehicleOptions[_nextVehicleHandle] = { options = options, distance = distance or 2.5 }
+        startPolling()
+        return _nextVehicleHandle
+    end
+
+    Bridge.removeGlobalVehicleTarget = function(handle)
+        _vehicleOptions[handle] = nil
+        if next(_zones) == nil and #_entities == 0 and next(_vehicleOptions) == nil then _running = false end
     end
 end

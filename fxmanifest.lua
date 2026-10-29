@@ -5,7 +5,7 @@ lua54 'yes'
 name        'dg-bridge'
 description 'DG Universal Bridge — Framework, Inventory, UI & more'
 author      'Greken'
-version     '1.2.0'
+version     '1.3.0'
 
 dependencies {
     '/onesync',
@@ -14,6 +14,7 @@ dependencies {
 shared_scripts {
     'config.lua',
     'bridge/init.lua',
+    'bridge/shared/plate.lua',
 }
 
 client_scripts {
@@ -29,6 +30,7 @@ client_scripts {
     'bridge/client/dispatch.lua',
     'bridge/client/fuel.lua',
     'bridge/client/vehiclekeys.lua',
+    'bridge/client/vehicles.lua',
 }
 
 server_scripts {
@@ -40,6 +42,8 @@ server_scripts {
     'bridge/server/log.lua',
     'bridge/server/phone.lua',
     'bridge/server/vehiclekeys.lua',
+    'bridge/server/vehicles.lua',
+    'bridge/server/housing.lua',
 }
 
 files {

@@ -16,42 +16,53 @@ local backend = Config.Logging
 -- lib.logger routes to whichever backend ox_lib is configured for
 -- (Loki, Datadog, Fivemanage) via the ox:logger convar — see ox_lib docs.
 if backend == 'ox_lib' then
+    -- lib.logger is an ox_lib import module, not an export, and the bridge
+    -- does not load @ox_lib/init.lua in its manifest (ox_lib is optional).
+    -- Load it on first use instead; fall back to the console if it is missing.
+    local logger
 
-    -- lib.logger is an ox_lib import module, not an export, so it is only
-    -- reachable through @ox_lib/init.lua. It is loaded here instead of in the
-    -- manifest so servers without ox_lib can still run the bridge.
-    local function loadOxLib()
-        local chunk = LoadResourceFile('ox_lib', 'init.lua')
-        if not chunk then return nil, 'ox_lib/init.lua not found' end
+    local function getLogger()
+        if logger ~= nil then return logger end
 
-        local fn, err = load(chunk, '@@ox_lib/init.lua')
-        if not fn then return nil, err end
+        logger = false
 
-        local ok, loadErr = pcall(fn)
-        if not ok then return nil, loadErr end
-
-        return rawget(_G, 'lib')
-    end
-
-    local lib, err = loadOxLib()
-
-    if not lib then
-        print(('^3[dg-bridge] Config.Logging = "ox_lib" but ox_lib could not be loaded (%s) — logging disabled.^0'):format(tostring(err)))
-        Bridge.log = function() end
-    else
-        Bridge.log = function(source, action, details, level)
-            local message = { action }
-            local tags    = { 'level:' .. (level or 'info') }
-
-            for key, value in pairs(details or {}) do
-                local text = tostring(value)
-                message[#message + 1] = ('%s=%s'):format(key, text)
-                -- ox_lib's providers split tags on ',' and ':'
-                tags[#tags + 1] = ('%s:%s'):format(key, (text:gsub('[,:]', ' ')))
+        if GetResourceState('ox_lib') == 'started' then
+            if not rawget(_G, 'lib') then
+                local chunk = LoadResourceFile('ox_lib', 'init.lua')
+                local fn = chunk and load(chunk, '@@ox_lib/init.lua')
+                if fn then pcall(fn) end
             end
 
+            local lib = rawget(_G, 'lib')
+            local ok, fn = pcall(function() return lib and lib.logger end)
+            if ok and type(fn) == 'function' then logger = fn end
+        end
+
+        if not logger then
+            print('^3[dg-bridge] Config.Logging = "ox_lib" but lib.logger is unavailable — logging to the console.^0')
+        end
+
+        return logger
+    end
+
+    Bridge.log = function(source, action, details, level)
+        local message = { action }
+        local tags    = { 'level:' .. (level or 'info') }
+
+        for key, value in pairs(details or {}) do
+            local text = tostring(value)
+            message[#message + 1] = ('%s=%s'):format(key, text)
+            -- ox_lib's providers split tags on ',' and ':'
+            tags[#tags + 1] = ('%s:%s'):format(key, (text:gsub('[,:]', ' ')))
+        end
+
+        local log = getLogger()
+
+        if log then
             -- ox_lib adds the player's name and identifiers itself when source > 0
-            lib.logger(source or 0, action, table.concat(message, ' '), table.unpack(tags))
+            log(source or 0, action, table.concat(message, ' '), table.unpack(tags))
+        else
+            print(('[dg-bridge] [%s] %s'):format(level or 'info', table.concat(message, ' ')))
         end
     end
 

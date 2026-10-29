@@ -8,6 +8,12 @@
 
     `plate` should be a plate string (trimmed/uppercased automatically).
 
+    The qbx_vehiclekeys backend also accepts key requests from clients (the
+    client bridge cannot call qbx_vehiclekeys directly). Those are validated:
+    the player must be within range, nobody else may be driving, and a vehicle
+    spawned with Bridge.spawnVehicle(…, { owner = src }) only accepts its owner.
+    Set Config.AllowClientKeyRequests = false to turn the path off entirely.
+
     Supported Config.VehicleKeys values:
         'qb-vehiclekeys'      → TriggerClientEvent to qb-vehiclekeys
         'qbx_vehiclekeys'     → TriggerClientEvent to qbx_vehiclekeys
@@ -23,6 +29,46 @@
 local function normPlate(plate)
     if not plate then return nil end
     return plate:upper():gsub('%s+', '')
+end
+
+-- entity → source. Filled by Bridge.spawnVehicle(…, { owner = src }) so a
+-- vehicle spawned for one player can never be claimed by another client.
+BridgeVehicleKeyHolders = BridgeVehicleKeyHolders or {}
+
+AddEventHandler('entityRemoved', function(entity)
+    BridgeVehicleKeyHolders[entity] = nil
+end)
+
+local KEY_REQUEST_RANGE = 10.0
+local KEY_REQUEST_COOLDOWN = 500
+local lastKeyRequest = {}
+
+AddEventHandler('playerDropped', function()
+    lastKeyRequest[source] = nil
+end)
+
+-- Clients may only ask for keys to a vehicle they are standing next to, that
+-- nobody else is driving and that was not spawned for another player.
+-- Scripts that give keys server-side never go through this check.
+local function canRequestKeys(src, vehicle)
+    if Config.AllowClientKeyRequests == false then return false end
+    if not vehicle or vehicle == 0 or not DoesEntityExist(vehicle) or GetEntityType(vehicle) ~= 2 then return false end
+
+    local now = GetGameTimer()
+    if (lastKeyRequest[src] or 0) + KEY_REQUEST_COOLDOWN > now then return false end
+    lastKeyRequest[src] = now
+
+    local ped = GetPlayerPed(src)
+    if not ped or ped == 0 then return false end
+    if #(GetEntityCoords(ped) - GetEntityCoords(vehicle)) > KEY_REQUEST_RANGE then return false end
+
+    local holder = BridgeVehicleKeyHolders[vehicle]
+    if holder and holder ~= src then return false end
+
+    local driver = GetPedInVehicleSeat(vehicle, -1)
+    if driver ~= 0 and driver ~= ped then return false end
+
+    return true
 end
 
 local _give, _remove, _has
@@ -62,18 +108,19 @@ elseif Config.VehicleKeys == 'qbx_vehiclekeys' then
     -- Client-initiated give/remove (triggered via TriggerServerEvent from client bridge)
     RegisterNetEvent('dg-bridge:qbx_keys:give', function(netId)
         local src = source
-        local vehicle = NetworkGetEntityFromNetworkId(netId)
-        if vehicle and vehicle ~= 0 then
-            exports.qbx_vehiclekeys:GiveKeys(src, vehicle, true)
-        end
+        local vehicle = type(netId) == 'number' and NetworkGetEntityFromNetworkId(netId) or 0
+        if not canRequestKeys(src, vehicle) then return end
+
+        exports.qbx_vehiclekeys:GiveKeys(src, vehicle, true)
     end)
 
+    -- Removing only ever affects the caller's own keys.
     RegisterNetEvent('dg-bridge:qbx_keys:remove', function(netId)
         local src = source
-        local vehicle = NetworkGetEntityFromNetworkId(netId)
-        if vehicle and vehicle ~= 0 then
-            exports.qbx_vehiclekeys:RemoveKeys(src, vehicle, true)
-        end
+        local vehicle = type(netId) == 'number' and NetworkGetEntityFromNetworkId(netId) or 0
+        if vehicle == 0 or not DoesEntityExist(vehicle) then return end
+
+        exports.qbx_vehiclekeys:RemoveKeys(src, vehicle, true)
     end)
 
     _give = function(source, plate)

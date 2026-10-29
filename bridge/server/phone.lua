@@ -13,14 +13,27 @@
 
     Config.PhoneBotNumber is used as the "from" number for lb-phone / npwd.
 
-    Supported backends: 'lb-phone', 'gksphone', 'npwd', 'none'
+    Supported backends: 'dg-phone', 'lb-phone', 'gksphone', 'npwd', 'none'
 ]]
 
 local backend = Config.Phone
 
+-- ─── dg-phone ─────────────────────────────────────────────────────────────────
+-- The sender is shown by name ("Bank", "Pizza This") in its own conversation,
+-- which the player cannot reply to — no bot number needed.
+if backend == 'dg-phone' then
+
+    Bridge.getPhoneNumber = function(source)
+        return exports['dg-phone']:getPhoneNumber(source)
+    end
+
+    Bridge.sendSMS = function(number, title, message)
+        exports['dg-phone']:sendMessage(title, number, message)
+    end
+
 -- ─── lb-phone ─────────────────────────────────────────────────────────────────
 -- https://docs.lbscripts.com/phone/exports/server-exports/
-if backend == 'lb-phone' then
+elseif backend == 'lb-phone' then
 
     Bridge.getPhoneNumber = function(source)
         return exports['lb-phone']:GetEquippedPhoneNumber(source)

@@ -106,11 +106,11 @@ Config.RadialMenu = 'ox_lib'
 --  TARGET  (3D interaction zones / entity targeting)
 --
 --  Options:
---    'ox_target'  → ox_target
---    'i_interaction' → i_interaction (ox_target compatible API)
---    'qb-target'  → qb-target
---    'qtarget'    → qtarget
---    'standalone' → distance-based DrawText3D (no extra resource needed)
+--    'ox_target'   → ox_target
+--    'dg-interact' → dg-interact (3D interactions, ox_target compatible API)
+--    'qb-target'   → qb-target
+--    'qtarget'     → qtarget
+--    'standalone'  → distance-based DrawText3D (no extra resource needed)
 -- ─────────────────────────────────────────────────────────────────────────────
 Config.Target = 'ox_target'
 
@@ -196,6 +196,46 @@ Config.NPCDialog = 'ox_lib'
 -- ─────────────────────────────────────────────────────────────────────────────
 Config.VehicleKeys = 'qbx_vehiclekeys'
 
+-- Let clients ask the server for keys (only used by the qbx_vehiclekeys
+-- backend, whose give/remove exports are server-only). Requests are checked:
+-- the player must stand next to the vehicle, nobody else may be driving it, and
+-- a vehicle spawned for another player is refused. Set to false once every
+-- script you run gives keys server-side.
+Config.AllowClientKeyRequests = true
+
+-- ─────────────────────────────────────────────────────────────────────────────
+--  VEHICLE PROPERTIES
+--  How Bridge.getVehicleProps / setVehicleProps read and write mods, colours
+--  and damage. Must match what your vehicle table already stores.
+--
+--  Options:
+--    'auto'      → ox_lib on QBox / standalone, the framework's own on QBCore / ESX
+--    'ox_lib'    → exports.ox_lib:getVehicleProperties
+--    'framework' → QBCore.Functions / ESX.Game Get/SetVehicleProperties
+-- ─────────────────────────────────────────────────────────────────────────────
+Config.VehicleProperties = 'auto'
+
+-- ─────────────────────────────────────────────────────────────────────────────
+--  PLATE FORMAT  (Bridge.generatePlate)
+--  1 = digit, A = letter, . = letter or digit, ^x = literal x, anything else is
+--  copied as is. Max 8 characters.
+--  'auto' → '11AAA111' on QBCore / QBox, 'AAA 111' on ESX
+-- ─────────────────────────────────────────────────────────────────────────────
+Config.PlateFormat = 'auto'
+
+-- ─────────────────────────────────────────────────────────────────────────────
+--  HOUSING  (Bridge.getPropertyGarages / hasPropertyAccess)
+--  Which housing script owns the properties and their garages.
+--
+--  Options:
+--    'auto'           → the first of the scripts below that is running
+--    'qbx_properties' → Qbox properties
+--    'ps-housing'     → ps-housing (Project Sloth)
+--    'qb-houses'      → qb-houses (QBCore)
+--    'none'           → no housing integration
+-- ─────────────────────────────────────────────────────────────────────────────
+Config.Housing = 'auto'
+
 -- ─────────────────────────────────────────────────────────────────────────────
 --  FUEL SYSTEM
 --  Which fuel resource is installed on your server.
@@ -215,7 +255,7 @@ Config.Fuel = 'ox_fuel'
 --
 --  Options:
 --    'ox_lib'   → lib.logger  (Datadog / Fivemanage / Loki, picked with the ox:logger convar)
---                 ox_lib must be started before dg-bridge, otherwise logging is disabled.
+--                 Without a running ox_lib, entries are printed to the server console.
 --    'discord'  → Discord webhook  — requires Config.LoggingWebhook below
 --    'none'     → silent no-op
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -228,6 +268,7 @@ Config.LoggingWebhook = ''   -- Discord webhook URL (only used when Config.Loggi
 --  Used by Bridge.getPhoneNumber() and Bridge.sendSMS().
 --
 --  Options:
+--    'dg-phone' → dg-phone  (Development by Greken)
 --    'lb-phone' → lb-phone
 --    'gksphone' → GKSPhone
 --    'npwd'     → NPWD (New Phone Who Dis)
