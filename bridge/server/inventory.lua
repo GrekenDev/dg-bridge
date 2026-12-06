@@ -11,6 +11,16 @@
     Bridge.registerUsableItem(item, cb)                       → void   cb(source, itemData?)
     Bridge.openInventory(source)                              → void
     Bridge.openInventoryFor(source, targetSource)             → void
+    Bridge.getItemList()                                      → { [name] = label }  every item the inventory knows
+
+    registerUsableItem on ox_inventory / dg_inventory registers with the
+    framework (Config.Framework: qbox → qbx_core CreateUseableItem, qbcore →
+    QBCore.Functions.CreateUseableItem, esx → ESX.RegisterUsableItem), which
+    the inventory calls for items whose definition declares no consume, client
+    or server behaviour. An item with `server = { export = 'res.fn' }` calls
+    that export instead and never reaches cb. If registering fails (the core
+    is not running, or nd / standalone has no registry) a warning is printed;
+    it never throws.
 ]]
 
 -- ─── ox_inventory / dg_inventory ─────────────────────────────────────────────
@@ -50,10 +60,34 @@ if Config.Inventory == 'ox_inventory' or Config.Inventory == 'dg_inventory' then
         inventory:ClearInventory(source)
     end
 
+    -- Neither inventory has a usable-item registry of its own. Using an item
+    -- whose definition declares no consume / client / server behaviour hands
+    -- it to the framework's registry, so that is where it is registered.
+    -- Items with `server = { export = 'resource.fn' }` call that export
+    -- instead and never reach this callback.
     Bridge.registerUsableItem = function(item, cb)
-        inventory:RegisterUsableItem(item, function(source)
-            cb(source)
+        local ok, err = pcall(function()
+            if Config.Framework == 'qbox' then
+                exports.qbx_core:CreateUseableItem(item, function(source, itemData)
+                    cb(source, itemData)
+                end)
+            elseif Config.Framework == 'qbcore' then
+                exports['qb-core']:GetCoreObject().Functions.CreateUseableItem(item, function(source, itemData)
+                    cb(source, itemData)
+                end)
+            elseif Config.Framework == 'esx' then
+                exports['es_extended']:getSharedObject().RegisterUsableItem(item, function(source, _, itemData)
+                    cb(source, itemData)
+                end)
+            else
+                error(('Config.Framework "%s" has no usable-item registry'):format(tostring(Config.Framework)), 0)
+            end
         end)
+
+        if not ok then
+            print(('^3[dg-bridge] could not register usable item "%s": %s. Give it server = { export = \'<resource>.<function>\' } in its %s item definition instead.^0')
+                :format(tostring(item), tostring(err), Config.Inventory))
+        end
     end
 
     Bridge.openInventory = function(source)
@@ -511,5 +545,38 @@ else
                 .. tostring(Config.Inventory) .. '".^0')
         end
         return false
+    end
+end
+
+-- ─── Item list (pickers in admin tools) ─────────────────────────────────────
+-- Never throws: an inventory that cannot list its items returns {}.
+
+---@param items any
+---@return table<string, string>
+local function itemLabels(items)
+    local out = {}
+
+    for name, item in pairs(type(items) == 'table' and items or {}) do
+        if type(name) == 'string' then
+            out[name] = type(item) == 'table' and tostring(item.label or name) or name
+        end
+    end
+
+    return out
+end
+
+if Config.Inventory == 'ox_inventory' or Config.Inventory == 'dg_inventory' then
+    Bridge.getItemList = function()
+        local ok, items = pcall(function() return exports[Config.Inventory]:Items() end)
+        return ok and itemLabels(items) or {}
+    end
+
+else
+    -- qb-style inventories keep their items in the core's shared list.
+    Bridge.getItemList = function()
+        if GetResourceState('qb-core') ~= 'started' then return {} end
+
+        local ok, items = pcall(function() return exports['qb-core']:GetCoreObject().Shared.Items end)
+        return ok and itemLabels(items) or {}
     end
 end

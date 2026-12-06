@@ -26,7 +26,7 @@ Config.Framework = 'qbox'
 --    'esx'             → es_extended built-in inventory
 --    'standalone'      → No inventory — item functions return safe fallbacks
 -- ─────────────────────────────────────────────────────────────────────────────
-Config.Inventory = 'ox_inventory'
+Config.Inventory = 'dg_inventory'
 
 -- ─────────────────────────────────────────────────────────────────────────────
 --  NOTIFICATIONS
@@ -112,7 +112,7 @@ Config.RadialMenu = 'ox_lib'
 --    'qtarget'     → qtarget
 --    'standalone'  → distance-based DrawText3D (no extra resource needed)
 -- ─────────────────────────────────────────────────────────────────────────────
-Config.Target = 'ox_target'
+Config.Target = 'dg-interact'
 
 -- ─────────────────────────────────────────────────────────────────────────────
 --  DISPATCH  (police/emergency alerts)
@@ -159,7 +159,7 @@ Config.MoneyAccounts = {
 --
 --  Want another script supported? Open a ticket or contribute a PR!
 -- ─────────────────────────────────────────────────────────────────────────────
-Config.SocietyManagement = 'Renewed-Banking'
+Config.SocietyManagement = 'dg-banking'
 
 -- ─────────────────────────────────────────────────────────────────────────────
 --  DISPATCH JOBS
@@ -177,7 +177,7 @@ Config.DispatchJobs = { 'police', 'sheriff', 'ambulance' }
 --    'ox_lib'     → ox_lib context menu fallback (multi-page via openContext)
 --    'standalone' → no-op (logs to console)
 -- ─────────────────────────────────────────────────────────────────────────────
-Config.NPCDialog = 'ox_lib'
+Config.NPCDialog = 'bl_dialog'
 
 -- ─────────────────────────────────────────────────────────────────────────────
 --  VEHICLE KEYS
@@ -192,9 +192,10 @@ Config.NPCDialog = 'ox_lib'
 --    't1ger_keys'          → t1ger_keys          (t1ger)
 --    'mono_keys'           → mono_keys           (Nox_Aeterna)
 --    'codem-vehiclekeys'   → codem-vehiclekeys   (CodeM)
+--    'dg-vehiclekeys'      → dg-vehiclekeys      (Development By Greken)
 --    'standalone'          → keys tracked in the bridge + SetVehicleDoorsLocked (no extra resource)
 -- ─────────────────────────────────────────────────────────────────────────────
-Config.VehicleKeys = 'qbx_vehiclekeys'
+Config.VehicleKeys = 'dg-vehiclekeys'
 
 -- Let clients ask the server for keys (only used by the qbx_vehiclekeys
 -- backend, whose give/remove exports are server-only). Requests are checked:
@@ -274,5 +275,5 @@ Config.LoggingWebhook = ''   -- Discord webhook URL (only used when Config.Loggi
 --    'npwd'     → NPWD (New Phone Who Dis)
 --    'none'     → silent no-op
 -- ─────────────────────────────────────────────────────────────────────────────
-Config.Phone = 'none'
+Config.Phone = 'dg-phone'
 Config.PhoneBotNumber = '555-0000'   -- "from" number used when sending SMS (lb-phone / npwd)

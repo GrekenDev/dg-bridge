@@ -11,11 +11,14 @@
         item        = string|table,     -- require item(s)
         canInteract = function(entity) return bool end,   -- optional
         action      = function(entity) end,               -- called on select
+        silent      = boolean,          -- optional, dg-interact: no select sound (the script plays its own)
+        description = string,           -- optional, dg-interact / ox_target: second line under the label
     }
 
     API:
         Bridge.addEntityTarget(entity, options, distance)
         Bridge.addModelTarget(models, options, distance)
+        Bridge.removeModelTarget(models, names)    -- names: string or table of label strings; nil = every option
         Bridge.addBoxZone(name, coords, width, length, heading, options, distance)
         Bridge.addSphereZone(name, coords, radius, options, distance)
         Bridge.removeZone(name)
@@ -61,6 +64,8 @@ local function toOxTargets(options, distance)
             distance    = opt.distance or distance or 2.5,
             groups      = toOxGroups(opt),
             items       = opt.item,
+            silent      = opt.silent,
+            description = opt.description,
             canInteract = opt.canInteract and function(entity, dist, data)
                 local ok, result = pcall(opt.canInteract, entity, dist, data)
                 return ok and result
@@ -129,6 +134,19 @@ if Config.Target == 'ox_target' or Config.Target == 'dg-interact' then
             models = { models }
         end
         target:addModel(models, toOxTargets(options, distance))
+    end
+
+    Bridge.removeModelTarget = function(models, names)
+        if type(models) ~= 'table' then models = { models } end
+        if type(names) == 'string' then names = { names } end
+
+        if names then
+            local oxNames = {}
+            for i, label in ipairs(names) do oxNames[i] = toOxName(label) end
+            names = oxNames
+        end
+
+        target:removeModel(models, names)
     end
 
     Bridge.addBoxZone = function(name, coords, width, length, heading, options, distance)
@@ -205,6 +223,11 @@ elseif Config.Target == 'qb-target' then
         })
     end
 
+    Bridge.removeModelTarget = function(models, names)
+        if type(models) ~= 'table' then models = { models } end
+        exports['qb-target']:RemoveTargetModel(models, names)
+    end
+
     Bridge.addBoxZone = function(name, coords, width, length, heading, options, distance)
         exports['qb-target']:AddBoxZone(name, coords, length, width,
             { heading = heading or 0.0, debugPoly = false, minZ = coords.z - 1.5, maxZ = coords.z + 1.5 },
@@ -259,6 +282,11 @@ elseif Config.Target == 'qtarget' then
             options  = toQBOptions(options),
             distance = distance or 2.5,
         })
+    end
+
+    Bridge.removeModelTarget = function(models, names)
+        if type(models) ~= 'table' then models = { models } end
+        exports['qtarget']:RemoveTargetModel(models, names)
     end
 
     Bridge.addBoxZone = function(name, coords, width, length, heading, options, distance)
@@ -406,32 +434,124 @@ else
         startPolling()
     end
 
-    Bridge.addModelTarget = function(models, options, distance)
-        -- For standalone, scan for entities with the given model hash
-        if type(models) ~= 'table' then models = { models } end
-        CreateThread(function()
-            while true do
-                Wait(5000)
-                local ped    = PlayerPedId()
-                local pCoords = GetEntityCoords(ped)
-                local objs   = GetGamePool('CObject')
-                local peds2  = GetGamePool('CPed')
-                local vehs   = GetGamePool('CVehicle')
-                local all    = {}
-                for _, e in ipairs(objs)  do all[#all+1] = e end
-                for _, e in ipairs(peds2) do all[#all+1] = e end
-                for _, e in ipairs(vehs)  do all[#all+1] = e end
+    local function stopPollingIfIdle()
+        if next(_zones) == nil and #_entities == 0 and next(_vehicleOptions) == nil then _running = false end
+    end
 
-                for _, ent in ipairs(all) do
-                    local model = GetEntityModel(ent)
-                    for _, m in ipairs(models) do
-                        if GetHashKey(tostring(m)) == model or m == model then
-                            Bridge.addEntityTarget(ent, options, distance)
+    -- Model targets: one shared scan for every registration instead of a loop
+    -- per call. Each registration is one model + one options list; it remembers
+    -- the entities it was added to, so an entity is added once (not again on
+    -- every scan) and the whole registration can be removed again.
+    local _modelRegs = {}        -- model hash → { { options, distance, entities = { [entity] = true } }, ... }
+    local _modelScanning = false
+
+    local function toModelHashes(models)
+        if type(models) ~= 'table' then models = { models } end
+
+        local hashes = {}
+        for _, model in ipairs(models) do
+            hashes[#hashes + 1] = type(model) == 'string' and joaat(model) or model
+        end
+        return hashes
+    end
+
+    local function startModelScan()
+        if _modelScanning then return end
+        _modelScanning = true
+
+        CreateThread(function()
+            while next(_modelRegs) do
+                -- Forget entities that were deleted since the last scan.
+                for i = #_entities, 1, -1 do
+                    local data = _entities[i]
+                    if data.reg and not DoesEntityExist(data.entity) then
+                        data.reg.entities[data.entity] = nil
+                        table.remove(_entities, i)
+                    end
+                end
+
+                local added = false
+                for _, pool in ipairs({ 'CObject', 'CPed', 'CVehicle' }) do
+                    for _, ent in ipairs(GetGamePool(pool)) do
+                        local regs = _modelRegs[GetEntityModel(ent)]
+
+                        if regs then
+                            for _, reg in ipairs(regs) do
+                                if not reg.entities[ent] then
+                                    reg.entities[ent] = true
+                                    _entities[#_entities + 1] = { entity = ent, options = reg.options, distance = reg.distance, reg = reg }
+                                    added = true
+                                end
+                            end
                         end
                     end
                 end
+
+                if added then startPolling() else stopPollingIfIdle() end
+                Wait(5000)
             end
+
+            _modelScanning = false
         end)
+    end
+
+    Bridge.addModelTarget = function(models, options, distance)
+        for _, hash in ipairs(toModelHashes(models)) do
+            _modelRegs[hash] = _modelRegs[hash] or {}
+            table.insert(_modelRegs[hash], { options = options, distance = distance or 2.5, entities = {} })
+        end
+
+        startModelScan()
+    end
+
+    Bridge.removeModelTarget = function(models, names)
+        if type(names) == 'string' then names = { names } end
+
+        local drop
+        if names then
+            drop = {}
+            for _, label in ipairs(names) do drop[label] = true end
+        end
+
+        for _, hash in ipairs(toModelHashes(models)) do
+            local regs = _modelRegs[hash]
+
+            if regs then
+                for i = #regs, 1, -1 do
+                    local reg = regs[i]
+
+                    -- With names, only those options go; a registration left
+                    -- without options goes as a whole.
+                    if drop then
+                        local kept = {}
+                        for _, opt in ipairs(reg.options) do
+                            if not drop[opt.label] then kept[#kept + 1] = opt end
+                        end
+                        reg.options = kept
+                    end
+
+                    if not drop or #reg.options == 0 then
+                        reg.removed = true
+                        table.remove(regs, i)
+                    end
+                end
+
+                if #regs == 0 then _modelRegs[hash] = nil end
+            end
+        end
+
+        for i = #_entities, 1, -1 do
+            local data = _entities[i]
+            if data.reg then
+                if data.reg.removed then
+                    table.remove(_entities, i)
+                else
+                    data.options = data.reg.options
+                end
+            end
+        end
+
+        stopPollingIfIdle()
     end
 
     Bridge.addBoxZone = function(name, coords, width, length, heading, options, distance)

@@ -3,7 +3,7 @@
 
     Properties with a garage, and who may use them, across housing scripts.
 
-    Bridge.housingSystem()                      → 'qbx_properties' | 'ps-housing' | 'qb-houses' | nil
+    Bridge.housingSystem()                      → 'dg-housing' | 'qbx_properties' | 'ps-housing' | 'qb-houses' | nil
     Bridge.getPropertyGarages()                 → property[]   (owned properties that have a garage)
     Bridge.hasPropertyAccess(source, propertyId) → bool        (owner or key holder, read live)
 
@@ -18,6 +18,7 @@
 
     Supported Config.Housing values:
         'auto'           → the first of the scripts below that is running
+        'dg-housing'     → DG Housing        (answers through its getPropertyGarages export)
         'qbx_properties' → Qbox properties   (properties.garage, owner, keyholders)
         'ps-housing'     → Project Sloth     (properties.garage_data, owner_citizenid, has_access)
         'qb-houses'      → QBCore houses     (houselocations.garage, player_houses.keyholders)
@@ -27,7 +28,7 @@
     count from the next read without any event from the housing script.
 ]]
 
-local SYSTEMS = { 'qbx_properties', 'ps-housing', 'qb-houses' }
+local SYSTEMS = { 'dg-housing', 'qbx_properties', 'ps-housing', 'qb-houses' }
 
 ---@return string|nil
 local function resolveSystem()
@@ -79,6 +80,12 @@ end
 -- Backends: each returns the owned properties that have a garage.
 
 local backends = {}
+
+-- DG Housing has its own roles and permissions for who may use a garage, so
+-- it answers in the bridge's property shape itself.
+backends['dg-housing'] = function()
+    return exports['dg-housing']:getPropertyGarages() or {}
+end
 
 backends['qbx_properties'] = function()
     local rows = BridgeQuery('query',

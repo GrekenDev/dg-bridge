@@ -20,6 +20,7 @@
         't1ger_keys'          → t1ger_keys            (t1ger)
         'mono_keys'           → mono_keys             (Nox_Aeterna)
         'codem-vehiclekeys'   → codem-vehiclekeys     (CodeM)
+        'dg-vehiclekeys'      → dg-vehiclekeys        (Development By Greken)
         'standalone'          → SetVehicleDoorsLocked native (no extra resource)
 ]]
 
@@ -257,6 +258,37 @@ elseif Config.VehicleKeys == 'codem-vehiclekeys' then
     _setLocked = function(vehicle, locked)
         if not DoesEntityExist(vehicle) then return end
         SetVehicleDoorsLocked(vehicle, locked and 2 or 1)
+    end
+
+-- ─── dg-vehiclekeys ───────────────────────────────────────────────────────────
+-- Keys live on the server; the client side asks for them (checked there) and
+-- reads the key set the server keeps in sync.
+elseif Config.VehicleKeys == 'dg-vehiclekeys' then
+
+    local keys = exports['dg-vehiclekeys']
+
+    _give = function(vehicle, plate)
+        if vehicle and DoesEntityExist(vehicle) then
+            keys:GiveKeys(vehicle)
+        elseif plate then
+            keys:GiveKeys(plate)
+        end
+    end
+
+    _remove = function(vehicle, plate)
+        plate = normPlate(vehicle, plate)
+        if not plate then return end
+        keys:RemoveKeys(plate)
+    end
+
+    _has = function(plate)
+        if not plate then return false end
+        return keys:HasKeys(plate) == true
+    end
+
+    _setLocked = function(vehicle, locked)
+        if not vehicle or not DoesEntityExist(vehicle) then return end
+        keys:SetLocked(vehicle, locked == true)
     end
 
 -- ─── standalone ───────────────────────────────────────────────────────────────

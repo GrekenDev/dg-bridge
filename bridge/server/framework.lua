@@ -28,6 +28,14 @@
     Bridge.removeMoney(source, account, amt, reason) → bool
     Bridge.setJob(source, job, grade)            → void
     Bridge.getPlayers()                          → table of sources
+    Bridge.getJobs()                             → { [name] = { label, grades = { [grade] = label } } }
+    Bridge.getGangs()                            → same as getJobs; {} without gangs
+    Bridge.setDuty(source, onDuty)               → bool (QBCore / QBox; false elsewhere)
+    Bridge.setOfflineJob(identifier, job, grade) → bool (online players too)
+    Bridge.getJobCount(jobs, onDutyOnly)         → number
+
+    Server events (AddEventHandler): dg-bridge:server:playerLoaded (source),
+    dg-bridge:server:playerUnloaded (source), dg-bridge:server:jobUpdated (source, job)
 ]]
 
 -- Canonical → framework account name mapper
@@ -871,3 +879,293 @@ else
     Bridge.addOfflineMoney    = function() warnOnce() return false end
     Bridge.removeOfflineMoney = function() warnOnce() return false end
 end
+
+-- ─────────────────────────────────────────────────────────────────────────────
+--  JOB AND GANG LISTS  (pickers in admin tools)
+--
+--  Bridge.getJobs()  → { [name] = { label = string, grades = { [grade] = label } } }
+--  Bridge.getGangs() → same; {} where the framework has no gangs
+--
+--  Every framework keys and names grades a little differently; these return
+--  one shape. Never throws: a framework that cannot list them returns {}.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+---@param grades any
+---@return table<integer, string>
+local function gradeLabels(grades)
+    local out = {}
+
+    for key, grade in pairs(type(grades) == 'table' and grades or {}) do
+        local level = tonumber(key) or (type(grade) == 'table' and tonumber(grade.grade or grade.level)) or nil
+
+        if level then
+            local label = type(grade) == 'table' and (grade.label or grade.name) or grade
+            out[level] = tostring(label or level)
+        end
+    end
+
+    return out
+end
+
+---@param groups any
+---@return table<string, { label: string, grades: table<integer, string> }>
+local function groupTable(groups)
+    local out = {}
+
+    for name, group in pairs(type(groups) == 'table' and groups or {}) do
+        if type(name) == 'string' and type(group) == 'table' then
+            out[name] = { label = tostring(group.label or name), grades = gradeLabels(group.grades) }
+        end
+    end
+
+    return out
+end
+
+---@param fn function
+---@return table
+local function safeGroups(fn)
+    local ok, result = pcall(fn)
+    return ok and groupTable(result) or {}
+end
+
+if Config.Framework == 'qbox' then
+    Bridge.getJobs = function() return safeGroups(function() return exports.qbx_core:GetJobs() end) end
+    Bridge.getGangs = function() return safeGroups(function() return exports.qbx_core:GetGangs() end) end
+
+elseif Config.Framework == 'qbcore' then
+    local _QBCoreLists = exports['qb-core']:GetCoreObject()
+
+    Bridge.getJobs = function() return safeGroups(function() return _QBCoreLists.Shared.Jobs end) end
+    Bridge.getGangs = function() return safeGroups(function() return _QBCoreLists.Shared.Gangs end) end
+
+elseif Config.Framework == 'esx' then
+    local _ESXLists = exports['es_extended']:getSharedObject()
+
+    Bridge.getJobs = function() return safeGroups(function() return _ESXLists.GetJobs() end) end
+    Bridge.getGangs = function() return {} end
+
+else
+    -- ND_Core and standalone: no list to read.
+    Bridge.getJobs = function() return {} end
+    Bridge.getGangs = function() return {} end
+end
+
+--[[
+    DUTY, OFFLINE JOBS, JOB COUNTS AND PLAYER EVENTS
+
+    Bridge.setDuty(source, onDuty)               → bool   false where the framework has no duty
+    Bridge.setOfflineJob(identifier, job, grade) → bool   works for online players too
+    Bridge.getJobCount(jobs, onDutyOnly)         → number jobs: name or list of names
+
+    Server events (TriggerEvent, local to the server: listen with
+    AddEventHandler, never RegisterNetEvent):
+        dg-bridge:server:playerLoaded   (source)
+        dg-bridge:server:playerUnloaded (source)      logout, character switch or drop
+        dg-bridge:server:jobUpdated     (source, job) job = Bridge.getJob(source),
+                                                      also fired when duty changes
+]]
+
+local warnedFor = {}
+
+local function warnOnce(what)
+    if warnedFor[what] then return end
+    warnedFor[what] = true
+    print(('^3[dg-bridge] %s is not supported for Config.Framework = "%s" — it returns false.^0')
+        :format(what, tostring(Config.Framework)))
+end
+
+-- Duty
+
+if Config.Framework == 'qbox' then
+    local _QBXDuty = exports.qbx_core
+
+    Bridge.setDuty = function(source, onDuty)
+        if not _QBXDuty:GetPlayer(source) then return false end
+        -- Fires QBCore:Server:SetDuty / QBCore:Client:SetDuty itself.
+        _QBXDuty:SetJobDuty(source, onDuty == true)
+        return true
+    end
+
+elseif Config.Framework == 'qbcore' then
+    local _QBCoreDuty = exports['qb-core']:GetCoreObject()
+
+    Bridge.setDuty = function(source, onDuty)
+        local Player = _QBCoreDuty.Functions.GetPlayer(source)
+        if not Player then return false end
+
+        onDuty = onDuty == true
+        Player.Functions.SetJobDuty(onDuty)
+        -- Same events qb-core's own duty toggle sends.
+        TriggerEvent('QBCore:Server:SetDuty', source, onDuty)
+        TriggerClientEvent('QBCore:Client:SetDuty', source, onDuty)
+        return true
+    end
+
+else
+    -- ESX and ND_Core have no duty state (Bridge.getJob reports onDuty = true).
+    Bridge.setDuty = function()
+        warnOnce('Bridge.setDuty')
+        return false
+    end
+end
+
+-- Offline jobs
+
+if Config.Framework == 'qbox' then
+    local _QBXJob = exports.qbx_core
+
+    Bridge.setOfflineJob = function(identifier, job, grade)
+        if type(identifier) ~= 'string' or identifier == '' or type(job) ~= 'string' then return false end
+
+        -- qbx_core resolves a citizenid to the loaded or the offline player
+        -- and saves the offline one itself.
+        local ok, success = pcall(_QBXJob.SetJob, _QBXJob, identifier, job, tonumber(grade) or 0)
+        return ok and success == true
+    end
+
+elseif Config.Framework == 'qbcore' then
+    local _QBCoreJob = exports['qb-core']:GetCoreObject()
+
+    Bridge.setOfflineJob = function(identifier, job, grade)
+        if type(identifier) ~= 'string' or identifier == '' or type(job) ~= 'string' then return false end
+
+        local online = Bridge.getPlayerByIdentifier(identifier)
+        if online then
+            Bridge.setJob(online.source, job, grade)
+            return true
+        end
+
+        local found, player = pcall(_QBCoreJob.Functions.GetOfflinePlayerByCitizenId, identifier)
+        if not found or not player then return false end
+
+        local set = pcall(player.Functions.SetJob, job, tonumber(grade) or 0)
+        if not set then return false end
+
+        return (pcall(player.Functions.Save))
+    end
+
+elseif Config.Framework == 'esx' then
+    Bridge.setOfflineJob = function(identifier, job, grade)
+        if type(identifier) ~= 'string' or identifier == '' or type(job) ~= 'string' then return false end
+
+        local online = Bridge.getPlayerByIdentifier(identifier)
+        if online then
+            Bridge.setJob(online.source, job, grade)
+            return true
+        end
+
+        -- BridgeQuery is defined in bridge/server/vehicles.lua (loaded later,
+        -- read at call time).
+        if not BridgeQuery then return false end
+
+        local changed = BridgeQuery('update', 'UPDATE `users` SET `job` = ?, `job_grade` = ? WHERE `identifier` = ?',
+            { job, tonumber(grade) or 0, identifier })
+        return (tonumber(changed) or 0) > 0
+    end
+
+else
+    Bridge.setOfflineJob = function(identifier, job, grade)
+        local online = Bridge.getPlayerByIdentifier(identifier)
+        if online then
+            Bridge.setJob(online.source, job, grade)
+            return true
+        end
+
+        warnOnce('Bridge.setOfflineJob (offline players)')
+        return false
+    end
+end
+
+-- Job counts
+
+Bridge.getJobCount = function(jobs, onDutyOnly)
+    local wanted = {}
+    if type(jobs) == 'table' then
+        for _, name in ipairs(jobs) do wanted[name] = true end
+    elseif type(jobs) == 'string' then
+        wanted[jobs] = true
+    else
+        return 0
+    end
+
+    local count = 0
+    for _, src in ipairs(Bridge.getPlayers()) do
+        local job = Bridge.getJob(tonumber(src) or src)
+        if job and wanted[job.name] and (not onDutyOnly or job.onDuty) then count = count + 1 end
+    end
+
+    return count
+end
+
+-- Player events
+
+local loadedPlayers = {}
+
+local function playerLoaded(source)
+    source = tonumber(source)
+    if not source or source <= 0 then return end
+
+    loadedPlayers[source] = true
+    TriggerEvent('dg-bridge:server:playerLoaded', source)
+end
+
+local function playerUnloaded(source)
+    source = tonumber(source)
+    if not source or not loadedPlayers[source] then return end
+
+    loadedPlayers[source] = nil
+    TriggerEvent('dg-bridge:server:playerUnloaded', source)
+end
+
+local function jobUpdated(source)
+    source = tonumber(source)
+    if not source or source <= 0 then return end
+
+    TriggerEvent('dg-bridge:server:jobUpdated', source, Bridge.getJob(source))
+end
+
+if Config.Framework == 'qbox' or Config.Framework == 'qbcore' then
+    AddEventHandler('QBCore:Server:PlayerLoaded', function(Player)
+        playerLoaded(Player and Player.PlayerData and Player.PlayerData.source)
+    end)
+
+    AddEventHandler('QBCore:Server:OnPlayerUnload', playerUnloaded)
+    AddEventHandler('QBCore:Server:OnJobUpdate', jobUpdated)
+    AddEventHandler('QBCore:Server:SetDuty', jobUpdated)
+
+elseif Config.Framework == 'esx' then
+    AddEventHandler('esx:playerLoaded', playerLoaded)
+    AddEventHandler('esx:playerLogout', playerUnloaded)
+    AddEventHandler('esx:setJob', jobUpdated)
+
+elseif Config.Framework == 'nd' then
+    AddEventHandler('ND:characterLoaded', function(character)
+        playerLoaded(character and character.source)
+    end)
+
+    AddEventHandler('ND:characterUnloaded', playerUnloaded)
+
+    AddEventHandler('ND:updateCharacter', function(character)
+        jobUpdated(character and character.source)
+    end)
+
+else
+    -- Standalone: the identifier is the license, so joining is loading.
+    AddEventHandler('playerJoining', function()
+        playerLoaded(source)
+    end)
+end
+
+-- Every framework: a drop always ends with playerUnloaded (once).
+AddEventHandler('playerDropped', function()
+    playerUnloaded(source)
+end)
+
+-- Players already in game when the bridge (re)starts count as loaded, so their
+-- drop still produces playerUnloaded.
+CreateThread(function()
+    for _, src in ipairs(Bridge.getPlayers()) do
+        local id = tonumber(src)
+        if id then loadedPlayers[id] = true end
+    end
+end)

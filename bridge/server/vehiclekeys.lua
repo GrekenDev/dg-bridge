@@ -23,6 +23,7 @@
         't1ger_keys'          → TriggerClientEvent to t1ger_keys
         'mono_keys'           → mono_keys server exports
         'codem-vehiclekeys'   → codem-vehiclekeys server exports
+        'dg-vehiclekeys'      → dg-vehiclekeys server exports
         'standalone'          → TriggerClientEvent to local client store
 ]]
 
@@ -267,6 +268,29 @@ elseif Config.VehicleKeys == 'codem-vehiclekeys' then
         plate = normPlate(plate)
         if not plate or not source then return false end
         return exports['codem-vehiclekeys']:HasKey(source, plate) == true
+    end
+
+-- ─── dg-vehiclekeys ───────────────────────────────────────────────────────────
+elseif Config.VehicleKeys == 'dg-vehiclekeys' then
+
+    local keys = exports['dg-vehiclekeys']
+
+    _give = function(source, plate)
+        plate = normPlate(plate)
+        if not plate or not source then return end
+        keys:GiveKeys(source, plate)
+    end
+
+    _remove = function(source, plate)
+        plate = normPlate(plate)
+        if not plate or not source then return end
+        keys:RemoveKeys(source, plate)
+    end
+
+    _has = function(source, plate)
+        plate = normPlate(plate)
+        if not plate or not source then return false end
+        return keys:HasKeys(source, plate) == true
     end
 
 -- ─── standalone ───────────────────────────────────────────────────────────────

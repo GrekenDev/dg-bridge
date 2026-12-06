@@ -5,7 +5,7 @@
     Events fired (listen to these in your scripts):
         dg-bridge:client:playerLoaded    ()
         dg-bridge:client:playerUnloaded  ()
-        dg-bridge:client:jobUpdated      (jobData)
+        dg-bridge:client:jobUpdated      (jobData)   also on a duty change (QBCore / QBox)
         dg-bridge:client:gangUpdated     (gangData)
 
     Unified playerData table:
@@ -124,6 +124,24 @@ elseif Config.Framework == 'qbcore' then
         })
     end)
 
+    -- A duty change arrives without a job update, and the player data may not
+    -- be refreshed yet: report it as a job update carrying the new duty.
+    RegisterNetEvent('QBCore:Client:SetDuty', function(onDuty)
+        local data = QBCore.Functions.GetPlayerData()
+        local job = data and data.job
+        if not job then return end
+
+        TriggerEvent('dg-bridge:client:jobUpdated', {
+            name       = job.name,
+            label      = job.label,
+            grade      = job.grade.level,
+            gradeLabel = job.grade.name,
+            isBoss     = job.isboss,
+            onDuty     = onDuty == true,
+            salary     = job.payment or 0,
+        })
+    end)
+
     RegisterNetEvent('QBCore:Client:OnGangUpdate', function(gang)
         TriggerEvent('dg-bridge:client:gangUpdated', {
             name       = gang.name,
@@ -197,6 +215,24 @@ elseif Config.Framework == 'qbox' then
             gradeLabel = job.grade.name,
             isBoss     = job.isboss,
             onDuty     = job.onduty,
+            salary     = job.payment or 0,
+        })
+    end)
+
+    -- A duty change arrives without a job update, and the player data may not
+    -- be refreshed yet: report it as a job update carrying the new duty.
+    RegisterNetEvent('QBCore:Client:SetDuty', function(onDuty)
+        local data = QBX:GetPlayerData()
+        local job = data and data.job
+        if not job then return end
+
+        TriggerEvent('dg-bridge:client:jobUpdated', {
+            name       = job.name,
+            label      = job.label,
+            grade      = job.grade.level,
+            gradeLabel = job.grade.name,
+            isBoss     = job.isboss,
+            onDuty     = onDuty == true,
             salary     = job.payment or 0,
         })
     end)

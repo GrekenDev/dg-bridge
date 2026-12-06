@@ -23,6 +23,12 @@ Bridge.sendDispatch = function(data)
     local coords = data.coords or GetEntityCoords(PlayerPedId())
     data.coords  = coords
 
+    -- The street can only be looked up on a client; the server uses it as is.
+    if not data.street then
+        local streetHash = GetStreetNameAtCoord(coords.x, coords.y, coords.z)
+        data.street = GetStreetNameFromHashKey(streetHash)
+    end
+
     -- Forward to server for resources that require server-side triggering
     TriggerServerEvent('dg-bridge:dispatch', data)
 end
